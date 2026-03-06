@@ -109,9 +109,10 @@ type StageInput struct {
 	RawArgs []string // original args for error messages
 }
 
-// classifyBeadType returns the StageInputKind for a given bead type string.
-func classifyBeadType(beadType string) StageInputKind {
-	switch beadType {
+// classifyBead returns the StageInputKind for a bead, checking labels first,
+// then falling back to issue_type for backward compatibility.
+func classifyBead(result *bdShowResult) StageInputKind {
+	switch beadCategory(result.IssueType, result.Labels) {
 	case "epic":
 		return StageInputEpic
 	case "convoy":
@@ -145,9 +146,18 @@ func resolveInputKind(beadTypes map[string]string) (*StageInput, error) {
 	}
 
 	// Classify each bead and collect IDs per kind.
+	// beadTypes values are pre-normalized categories ("epic", "convoy", "task").
 	kindCounts := make(map[StageInputKind][]string)
 	for id, typ := range beadTypes {
-		kind := classifyBeadType(typ)
+		var kind StageInputKind
+		switch typ {
+		case "epic":
+			kind = StageInputEpic
+		case "convoy":
+			kind = StageInputConvoy
+		default:
+			kind = StageInputTasks
+		}
 		kindCounts[kind] = append(kindCounts[kind], id)
 	}
 
@@ -219,6 +229,7 @@ func runConvoyStage(cmd *cobra.Command, args []string) error {
 	}
 
 	// Step 2: Resolve bead types via bd show for each arg.
+	// Use beadCategory (label-first) to normalize type for routing.
 	beadTypes := make(map[string]string)
 	beadResults := make(map[string]*bdShowResult)
 	for _, arg := range args {
@@ -226,7 +237,7 @@ func runConvoyStage(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return fmt.Errorf("cannot resolve bead %s: %w", arg, err)
 		}
-		beadTypes[arg] = result.IssueType
+		beadTypes[arg] = beadCategory(result.IssueType, result.Labels)
 		beadResults[arg] = result
 	}
 
@@ -804,7 +815,8 @@ type ConvoyDAG struct {
 type ConvoyDAGNode struct {
 	ID        string
 	Title     string
-	Type      string // "epic", "task", "bug", etc.
+	Type      string   // "epic", "task", "bug", etc. (raw issue_type)
+	Labels    []string // bead labels (for label-based category detection)
 	Status    string
 	Rig       string
 	BlockedBy []string // IDs of beads that block this one (execution edges)
@@ -912,8 +924,15 @@ type GatedTask struct {
 	GatedBy []string // IDs of non-slingable open blockers (direct gates only)
 }
 
+// isSlingableNode reports whether a DAG node can be dispatched via gt sling.
+// Checks labels first (label-based approach), then falls back to issue_type.
+func isSlingableNode(node *ConvoyDAGNode) bool {
+	return isSlingableBeadLabels(node.Type, node.Labels)
+}
+
 // isSlingableType delegates to the canonical convoy.IsSlingableType, which
 // handles empty types (legacy beads that default to "task").
+// Deprecated: prefer isSlingableNode for code with access to a ConvoyDAGNode.
 func isSlingableType(beadType string) bool {
 	return convoy.IsSlingableType(beadType)
 }
@@ -1026,7 +1045,8 @@ func computeWaves(dag *ConvoyDAG) ([]Wave, []GatedTask, error) {
 type BeadInfo struct {
 	ID     string
 	Title  string
-	Type   string // "epic", "task", "bug", etc.
+	Type   string   // "epic", "task", "bug", etc. (raw issue_type)
+	Labels []string // bead labels (for label-based category detection)
 	Status string
 	Rig    string // resolved rig name
 }
@@ -1052,6 +1072,7 @@ func buildConvoyDAG(beads []BeadInfo, deps []DepInfo) *ConvoyDAG {
 			ID:     b.ID,
 			Title:  b.Title,
 			Type:   b.Type,
+			Labels: b.Labels,
 			Status: b.Status,
 			Rig:    b.Rig,
 		}
@@ -1297,10 +1318,11 @@ func buildGatedJSON(gated []GatedTask, dag *ConvoyDAG) []GatedTaskJSON {
 
 // bdShowResult matches the JSON output of `bd show <id> --json`.
 type bdShowResult struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Status    string `json:"status"`
-	IssueType string `json:"issue_type"`
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	Status    string   `json:"status"`
+	IssueType string   `json:"issue_type"`
+	Labels    []string `json:"labels,omitempty"`
 }
 
 // bdDepResult matches the JSON output of `bd dep list <id> --json`.
@@ -1472,6 +1494,7 @@ func collectEpicBeads(epicID string) ([]BeadInfo, []DepInfo, error) {
 			ID:     current.ID,
 			Title:  current.Title,
 			Type:   current.IssueType,
+			Labels: current.Labels,
 			Status: current.Status,
 			Rig:    rigFromBeadID(current.ID),
 		})
@@ -1520,6 +1543,7 @@ func collectTaskListBeads(taskIDs []string) ([]BeadInfo, []DepInfo, error) {
 			ID:     result.ID,
 			Title:  result.Title,
 			Type:   result.IssueType,
+			Labels: result.Labels,
 			Status: result.Status,
 			Rig:    rigFromBeadID(result.ID),
 		})
@@ -1933,7 +1957,7 @@ func estimateCapacity(dag *ConvoyDAG) []StagingFinding {
 func detectMissingBranches(dag *ConvoyDAG) []StagingFinding {
 	var findings []StagingFinding
 	for _, node := range dag.Nodes {
-		if node.Type != "epic" {
+		if !isEpicBead(node.Type, node.Labels) {
 			continue
 		}
 		// Skip root-level epics (no parent) — only warn for sub-epics.

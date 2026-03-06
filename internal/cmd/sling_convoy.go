@@ -39,13 +39,14 @@ func isTrackedByConvoy(beadID string) string {
 	out, err := depCmd.Output()
 	if err == nil {
 		var trackers []struct {
-			ID        string `json:"id"`
-			IssueType string `json:"issue_type"`
-			Status    string `json:"status"`
+			ID        string   `json:"id"`
+			IssueType string   `json:"issue_type"`
+			Labels    []string `json:"labels,omitempty"`
+			Status    string   `json:"status"`
 		}
 		if err := json.Unmarshal(out, &trackers); err == nil {
 			for _, tracker := range trackers {
-				if tracker.IssueType == "convoy" && tracker.Status == "open" {
+				if isConvoyBead(tracker.IssueType, tracker.Labels) && tracker.Status == "open" {
 					return tracker.ID
 				}
 			}

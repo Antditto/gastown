@@ -605,10 +605,11 @@ func runConvoyAdd(cmd *cobra.Command, args []string) error {
 	}
 
 	var convoys []struct {
-		ID     string `json:"id"`
-		Title  string `json:"title"`
-		Status string `json:"status"`
-		Type   string `json:"issue_type"`
+		ID     string   `json:"id"`
+		Title  string   `json:"title"`
+		Status string   `json:"status"`
+		Type   string   `json:"issue_type"`
+		Labels []string `json:"labels,omitempty"`
 	}
 	if err := json.Unmarshal(showOut, &convoys); err != nil {
 		return fmt.Errorf("parsing convoy data: %w", err)
@@ -620,8 +621,8 @@ func runConvoyAdd(cmd *cobra.Command, args []string) error {
 
 	convoy := convoys[0]
 
-	// Verify it's actually a convoy type
-	if convoy.Type != "convoy" {
+	// Verify it's actually a convoy type (label-based or issue_type)
+	if !isConvoyBead(convoy.Type, convoy.Labels) {
 		return fmt.Errorf("'%s' is not a convoy (type: %s)", convoyID, convoy.Type)
 	}
 	if err := ensureKnownConvoyStatus(convoy.Status); err != nil {
@@ -722,11 +723,12 @@ func checkSingleConvoy(townBeads, convoyID string, dryRun bool) error {
 	}
 
 	var convoys []struct {
-		ID          string `json:"id"`
-		Title       string `json:"title"`
-		Status      string `json:"status"`
-		Type        string `json:"issue_type"`
-		Description string `json:"description"`
+		ID          string   `json:"id"`
+		Title       string   `json:"title"`
+		Status      string   `json:"status"`
+		Type        string   `json:"issue_type"`
+		Description string   `json:"description"`
+		Labels      []string `json:"labels,omitempty"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &convoys); err != nil {
 		return fmt.Errorf("parsing convoy data: %w", err)
@@ -738,8 +740,8 @@ func checkSingleConvoy(townBeads, convoyID string, dryRun bool) error {
 
 	convoy := convoys[0]
 
-	// Verify it's actually a convoy type
-	if convoy.Type != "convoy" {
+	// Verify it's actually a convoy type (label-based or issue_type)
+	if !isConvoyBead(convoy.Type, convoy.Labels) {
 		return fmt.Errorf("'%s' is not a convoy (type: %s)", convoyID, convoy.Type)
 	}
 	if err := ensureKnownConvoyStatus(convoy.Status); err != nil {
@@ -820,11 +822,12 @@ func runConvoyClose(cmd *cobra.Command, args []string) error {
 	}
 
 	var convoys []struct {
-		ID          string `json:"id"`
-		Title       string `json:"title"`
-		Status      string `json:"status"`
-		Type        string `json:"issue_type"`
-		Description string `json:"description"`
+		ID          string   `json:"id"`
+		Title       string   `json:"title"`
+		Status      string   `json:"status"`
+		Type        string   `json:"issue_type"`
+		Description string   `json:"description"`
+		Labels      []string `json:"labels,omitempty"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &convoys); err != nil {
 		return fmt.Errorf("parsing convoy data: %w", err)
@@ -836,8 +839,8 @@ func runConvoyClose(cmd *cobra.Command, args []string) error {
 
 	convoy := convoys[0]
 
-	// Verify it's actually a convoy type
-	if convoy.Type != "convoy" {
+	// Verify it's actually a convoy type (label-based or issue_type)
+	if !isConvoyBead(convoy.Type, convoy.Labels) {
 		return fmt.Errorf("'%s' is not a convoy (type: %s)", convoyID, convoy.Type)
 	}
 	if err := ensureKnownConvoyStatus(convoy.Status); err != nil {
@@ -995,8 +998,8 @@ func runConvoyLand(cmd *cobra.Command, args []string) error {
 
 	convoy := convoys[0]
 
-	// Verify it's a convoy type
-	if convoy.Type != "convoy" {
+	// Verify it's a convoy type (label-based or issue_type)
+	if !isConvoyBead(convoy.Type, convoy.Labels) {
 		return fmt.Errorf("'%s' is not a convoy (type: %s)", convoyID, convoy.Type)
 	}
 
@@ -1345,7 +1348,7 @@ func findStrandedConvoys(townBeads string) ([]strandedConvoyInfo, error) {
 				if !isSlingableBead(townRoot, t.ID) {
 					continue
 				}
-				if !convoyops.IsSlingableType(t.IssueType) {
+				if !convoyops.IsSlingableBead(t.IssueType, t.Labels) {
 					continue
 				}
 				readyIssues = append(readyIssues, t.ID)
