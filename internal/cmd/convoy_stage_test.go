@@ -598,24 +598,36 @@ func TestConvoyStageInput_ValidMultipleArgs(t *testing.T) {
 
 // TestConvoyStageInput_ClassifyEpic verifies epic type classification.
 func TestConvoyStageInput_ClassifyEpic(t *testing.T) {
-	kind := classifyBeadType("epic")
+	// Via issue_type
+	kind := classifyBead(&bdShowResult{IssueType: "epic"})
 	if kind != StageInputEpic {
-		t.Errorf("expected StageInputEpic, got %v", kind)
+		t.Errorf("expected StageInputEpic for issue_type=epic, got %v", kind)
+	}
+	// Via label
+	kind = classifyBead(&bdShowResult{IssueType: "task", Labels: []string{"gt:epic"}})
+	if kind != StageInputEpic {
+		t.Errorf("expected StageInputEpic for gt:epic label, got %v", kind)
 	}
 }
 
 // TestConvoyStageInput_ClassifyConvoy verifies convoy type classification.
 func TestConvoyStageInput_ClassifyConvoy(t *testing.T) {
-	kind := classifyBeadType("convoy")
+	// Via issue_type
+	kind := classifyBead(&bdShowResult{IssueType: "convoy"})
 	if kind != StageInputConvoy {
-		t.Errorf("expected StageInputConvoy, got %v", kind)
+		t.Errorf("expected StageInputConvoy for issue_type=convoy, got %v", kind)
+	}
+	// Via label
+	kind = classifyBead(&bdShowResult{IssueType: "task", Labels: []string{"gt:convoy"}})
+	if kind != StageInputConvoy {
+		t.Errorf("expected StageInputConvoy for gt:convoy label, got %v", kind)
 	}
 }
 
 // TestConvoyStageInput_ClassifyTask verifies task-like types are classified as StageInputTasks.
 func TestConvoyStageInput_ClassifyTask(t *testing.T) {
 	for _, typ := range []string{"task", "bug", "feature", "chore"} {
-		kind := classifyBeadType(typ)
+		kind := classifyBead(&bdShowResult{IssueType: typ})
 		if kind != StageInputTasks {
 			t.Errorf("expected StageInputTasks for %q, got %v", typ, kind)
 		}

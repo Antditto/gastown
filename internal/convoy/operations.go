@@ -142,11 +142,12 @@ func runConvoyCheck(ctx context.Context, townRoot, convoyID, gtPath string) erro
 
 // trackedIssue holds basic info about an issue tracked by a convoy.
 type trackedIssue struct {
-	ID        string `json:"id"`
-	Status    string `json:"status"`
-	Assignee  string `json:"assignee"`
-	Priority  int    `json:"priority"`
-	IssueType string `json:"issue_type"`
+	ID        string   `json:"id"`
+	Status    string   `json:"status"`
+	Assignee  string   `json:"assignee"`
+	Priority  int      `json:"priority"`
+	IssueType string   `json:"issue_type"`
+	Labels    []string `json:"labels,omitempty"`
 }
 
 // slingableTypes are bead types that can be dispatched via gt sling.
@@ -163,8 +164,27 @@ var slingableTypes = map[string]bool{
 
 // IsSlingableType reports whether a bead type can be dispatched via gt sling.
 // Exported for use by cmd/convoy.go stranded scan path.
+// Deprecated: prefer IsSlingableBead for code that has label information.
 func IsSlingableType(issueType string) bool {
 	return slingableTypes[issueType]
+}
+
+// nonSlingableLabels contains labels that mark a bead as non-slingable.
+var nonSlingableLabels = map[string]bool{
+	"gt:epic":   true,
+	"gt:convoy": true,
+}
+
+// IsSlingableBead reports whether a bead is slingable based on both its
+// labels and issue_type. Labels are checked first (label-based approach).
+// Unknown or empty types default to slingable.
+func IsSlingableBead(issueType string, labels []string) bool {
+	for _, label := range labels {
+		if nonSlingableLabels[label] {
+			return false
+		}
+	}
+	return IsSlingableType(issueType)
 }
 
 // blockingDepTypes are dependency types that prevent an issue from being
@@ -249,8 +269,8 @@ func feedNextReadyIssue(ctx context.Context, store beadsdk.Storage, townRoot, co
 
 		// Filter non-slingable types: only leaf work items (task, bug,
 		// feature, chore) can be dispatched. Epics, convoys, and other
-		// container types are skipped.
-		if !IsSlingableType(issue.IssueType) {
+		// container types are skipped. Labels take priority over issue_type.
+		if !IsSlingableBead(issue.IssueType, issue.Labels) {
 			logger("%s: convoy %s: %s has non-slingable type %q, skipping", caller, convoyID, issue.ID, issue.IssueType)
 			continue
 		}
